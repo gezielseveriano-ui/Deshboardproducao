@@ -377,11 +377,15 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
   #printFooter { display:block !important; }
   body.imprimindo-pedido #mainContent { display:none !important; }
   body.imprimindo-pedido #printPedidoReport { display:block !important; }
+  body.imprimindo-embarque #mainContent { display:none !important; }
+  body.imprimindo-embarque #printEmbarqueReport { display:block !important; }
 }
 
+@page embarqueLandscape { size: landscape; margin: 10mm 8mm; }
 #printHeader { display:none; }
 #printFooter { display:none; }
 #printPedidoReport { display:none; }
+#printEmbarqueReport { display:none; page: embarqueLandscape; }
 @keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 </style>
 </head>
@@ -418,6 +422,9 @@ body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--t
 
 <!-- CORPO DO RELATÓRIO DE UM PEDIDO (claro) — preenchido por prepararImpressaoPedido() -->
 <div id="printPedidoReport" style="display:none;padding:0 24px"></div>
+
+<!-- CORPO DO RELATÓRIO DA LISTA DE EMBARQUE (claro, paisagem) — preenchido por prepararImpressaoEmbarque() -->
+<div id="printEmbarqueReport" style="display:none;padding:0 16px"></div>
 
 <div class="top-bar">
   <div class="top-bar-brand">
@@ -1554,6 +1561,7 @@ function renderEmbarque(){
       <input id="leSearch" type="text" class="pedido-input" placeholder="Buscar por desenho, descrição, TAG ou nº LE..." style="width:100%;box-sizing:border-box">
     </div>
     <span style="font-size:12px;color:var(--text2);white-space:nowrap;padding:0 8px" id="leBadge">${dados.length} itens</span>
+    <button class="btn-print btn-print-pdf" onclick="gerarPDFEmbarque()"><i class="ti ti-file-type-pdf"></i> Gerar PDF da lista</button>
   </div>
   <div style="overflow-x:auto">
     <table id="leTable" style="width:100%;border-collapse:collapse;font-size:12px">
@@ -1604,9 +1612,7 @@ function leRows(dados){
       <td style="padding:7px 6px;color:var(--text2)">${r.pedido}</td>
     </tr>`).join('');
 }
-function filtrarEmbarque(){
-  const ped=state.pedido;
-  const q=(document.getElementById('leSearch')?.value||'').toLowerCase().trim();
+function filtrarDadosEmbarque(ped,q){
   let dados=LISTA_EMBARQUE.filter(r=>r.pedido===ped);
   if(q){
     dados=dados.filter(r=>
@@ -1623,6 +1629,11 @@ function filtrarEmbarque(){
       (r.pedido&&r.pedido.toLowerCase().includes(q))
     );
   }
+  return dados;
+}
+function filtrarEmbarque(){
+  const q=(document.getElementById('leSearch')?.value||'').toLowerCase().trim();
+  const dados=filtrarDadosEmbarque(state.pedido,q);
   const body=document.getElementById('leBody');
   const badge=document.getElementById('leBadge');
   if(body) body.innerHTML=leRows(dados);
@@ -2098,6 +2109,82 @@ function gerarPDFPedido(){
   setTimeout(()=>{
     window.print();
     setTimeout(restaurarTelaPedido, 1000);
+  }, 300);
+}
+
+/* ── PDF / IMPRESSÃO — LISTA DE EMBARQUE (claro, paisagem) ── */
+function construirRelatorioEmbarqueClaro(pedido,dados){
+  const cli=getCli(pedido);
+  let totQ=0,totP=0;
+  const linhas=dados.map((r,i)=>{
+    totQ+=Number(r.qtd)||0; totP+=Number(r.pesoTotal)||0;
+    return `<tr style="background:${i%2===0?'#fff':'#f8fafc'}">
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;color:#666">${r.item}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;color:#666">${r.cod}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;color:#1a4fa0">${r.desenhoMDE}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;color:#666">${r.desenhoCli}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;color:#666">${r.pos}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;color:#1a1a2e">${r.descricao}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;text-align:right;color:#666">${r.qtd}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;color:#666">${r.unid}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;color:#92400e">${r.tag}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;text-align:right;color:#666">${r.pesoUnit}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;text-align:right;color:#666;font-weight:600">${r.pesoTotal}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;color:#166534;font-weight:600">LE-${r.le}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;color:#666;white-space:nowrap">${r.data}</td>
+      <td style="padding:5px 8px;border-bottom:1px solid #e5e7eb;color:#666">${r.pedido}</td>
+    </tr>`;
+  }).join('');
+  return `
+  <div style="margin-bottom:14px">
+    <div style="font-size:16px;font-weight:700;color:#1a4fa0;margin-bottom:2px">Lista de Embarque — Pedido ${pedido}${cli&&cli.cliente?' · '+cli.cliente:''}</div>
+    <div style="font-size:12px;color:#666">${cli&&cli.equip?cli.equip+' · ':''}${dados.length} iten${dados.length!==1?'s':''} · ${totQ.toLocaleString('pt-BR')} un. · ${fmt_kg(totP)} kg</div>
+  </div>
+  <table style="width:100%;border-collapse:collapse;font-size:10px">
+    <thead><tr style="background:#f1f5f9">
+      <th style="padding:6px 8px;text-align:left;color:#666">ITEM</th>
+      <th style="padding:6px 8px;text-align:left;color:#666">COD.MDE</th>
+      <th style="padding:6px 8px;text-align:left;color:#666">DESENHO MDE</th>
+      <th style="padding:6px 8px;text-align:left;color:#666">DESENHO CLIENTE</th>
+      <th style="padding:6px 8px;text-align:left;color:#666">POS</th>
+      <th style="padding:6px 8px;text-align:left;color:#666">DESCRIÇÃO DOS PRODUTOS</th>
+      <th style="padding:6px 8px;text-align:right;color:#666">QTD</th>
+      <th style="padding:6px 8px;text-align:left;color:#666">UNID</th>
+      <th style="padding:6px 8px;text-align:left;color:#666">TAG</th>
+      <th style="padding:6px 8px;text-align:right;color:#666">PESO UNIT</th>
+      <th style="padding:6px 8px;text-align:right;color:#666">PESO TOTAL</th>
+      <th style="padding:6px 8px;text-align:left;color:#666">LE</th>
+      <th style="padding:6px 8px;text-align:left;color:#666">DATA</th>
+      <th style="padding:6px 8px;text-align:left;color:#666">PEDIDO</th>
+    </tr></thead>
+    <tbody>${linhas}</tbody>
+    <tfoot><tr style="font-weight:700;background:#f8fafc">
+      <td colspan="6" style="padding:6px 8px">TOTAL GERAL</td>
+      <td style="padding:6px 8px;text-align:right;color:#1a4fa0">${totQ.toLocaleString('pt-BR')}</td>
+      <td></td><td></td><td></td>
+      <td style="padding:6px 8px;text-align:right;color:#92400e">${totP.toLocaleString('pt-BR',{maximumFractionDigits:1})}</td>
+      <td colspan="3"></td>
+    </tr></tfoot>
+  </table>`;
+}
+function prepararImpressaoEmbarque(){
+  const agora=new Date();
+  const dtStr=agora.toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric'})+' às '+agora.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
+  const q=(document.getElementById('leSearch')?.value||'').toLowerCase().trim();
+  const dados=filtrarDadosEmbarque(state.pedido,q);
+  document.getElementById('printEmbarqueReport').innerHTML=construirRelatorioEmbarqueClaro(state.pedido,dados);
+  document.getElementById('printEmbarqueReport').style.display='block';
+  document.body.classList.add('imprimindo-embarque');
+}
+function restaurarTelaEmbarque(){
+  document.getElementById('printEmbarqueReport').style.display='none';
+  document.body.classList.remove('imprimindo-embarque');
+}
+function gerarPDFEmbarque(){
+  prepararImpressaoEmbarque();
+  setTimeout(()=>{
+    window.print();
+    setTimeout(restaurarTelaEmbarque, 1000);
   }, 300);
 }
 
